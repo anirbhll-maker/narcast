@@ -1,0 +1,12 @@
+numpy
+pandas
+pyarrow
+scipy
+scikit-learn
+lightgbm
+torch
+rasterio
+shapely
+requests
+matplotlib
+pytest

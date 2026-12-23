@@ -1,0 +1,152 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NarCast : prévoir les feux de forêt du lendemain en Algérie</title>
+<meta name="description" content="Prévisions à un jour du risque de feu dans le nord de l'Algérie, comparées aux feux observés par satellite.">
+<style>
+:root{color-scheme:light;--bg:#f7f8f7;--surface:#fff;--ink:#191919;--soft:#5e6361;--line:#dfe3e1;--accent:#1f5f4a;
+--r0:#eef0ee;--r1:#fde3d1;--r2:#fbc6a3;--r3:#f8a272;--r4:#f47230;--r5:#c04d12;--r6:#7a2c05;--fire:#191919;--halo:#fff}
+@media (prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#121514;--surface:#1a1e1c;--ink:#eef1ef;--soft:#a0a8a4;--line:#303634;--accent:#7fcbae;
+--r0:#262b29;--r1:#43291b;--r2:#6b3517;--r3:#9c4616;--r4:#d65f1f;--r5:#f58f57;--r6:#ffd0b0;--fire:#fff;--halo:#121514}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Segoe UI",system-ui,sans-serif}
+main{max-width:1180px;margin:0 auto;padding:36px 20px 64px}
+h1{font-size:clamp(28px,4.4vw,42px);line-height:1.12;letter-spacing:-.02em;margin:0 0 12px;max-width:20ch;text-wrap:balance}
+h2{font-size:22px;letter-spacing:-.01em;margin:52px 0 10px}
+p{max-width:68ch;margin:0 0 14px}.soft{color:var(--soft)}a{color:var(--accent)}
+.bar{display:flex;flex-wrap:wrap;gap:10px 14px;align-items:center;margin:26px 0 12px}
+button,select{font:inherit;font-size:14px;color:var(--ink);background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:8px 12px;min-height:40px;cursor:pointer}
+button:hover,select:hover{border-color:var(--soft)}
+button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--bg)}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px}
+.seg{display:flex}.seg button{border-radius:0}.seg button:first-child{border-radius:8px 0 0 8px}.seg button:last-child{border-radius:0 8px 8px 0;border-left:0}
+.grid{display:grid;grid-template-columns:minmax(0,1fr) 310px;gap:26px;align-items:start}
+.map{position:relative}.map svg{display:block;width:100%;height:auto}
+#date{font-size:24px;font-weight:600;letter-spacing:-.01em}
+.outline{fill:none;stroke:var(--soft);stroke-opacity:.45;stroke-width:.012;pointer-events:none}
+.cell{stroke:var(--bg);stroke-width:.012}.cell:hover{stroke:var(--ink);stroke-width:.025}
+.fire{fill:var(--fire);stroke:var(--halo);stroke-width:.025;pointer-events:none}
+.legend{display:flex;flex-wrap:wrap;gap:4px 14px;font-size:13px;color:var(--soft);margin-top:10px}
+.legend i{display:inline-block;width:14px;height:14px;border-radius:3px;vertical-align:-2px;margin-right:5px}
+.legend i.dot{border-radius:50%;width:10px;height:10px;background:var(--fire);vertical-align:0}
+#tip{position:absolute;pointer-events:none;background:var(--surface);border:1px solid var(--line);border-radius:8px;padding:8px 11px;font-size:13px;line-height:1.45;min-width:170px;box-shadow:0 4px 14px #0002;display:none;z-index:2}
+#strip{width:100%;height:56px;display:block;margin-top:18px;cursor:pointer}
+input[type=range]{width:100%;margin:2px 0 0;accent-color:var(--accent);height:28px}
+#verdict{font-size:17px;font-weight:600;margin-bottom:4px}
+ol{list-style:none;margin:12px 0 0;padding:0}li{border-top:1px solid var(--line);padding:9px 0;font-size:14px}
+li b{display:flex;justify-content:space-between;font-variant-numeric:tabular-nums}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:15px;font-variant-numeric:tabular-nums}
+th,td{text-align:right;padding:9px 12px;border-bottom:1px solid var(--line);white-space:nowrap}th:first-child,td:first-child{text-align:left;padding-left:0}
+th{font-weight:600;color:var(--soft);font-size:13px}tr.us td{font-weight:650}
+@media(max-width:860px){.grid{grid-template-columns:1fr}}
+</style>
+</head>
+<body>
+<main>
+<h1>Où le feu risque-t-il de prendre demain ?</h1>
+<p>NarCast estime chaque soir le risque de feu du lendemain sur 328 cellules de 25 km dans le nord de l'Algérie. Parcourez les saisons passées : la couleur montre ce que le modèle annonçait la veille, les points montrent ce que le satellite a vu.</p>
+<p class="soft">Chaque année est prévue par un modèle entraîné uniquement sur les années précédentes. Projet d'étude : à ne pas utiliser pour une décision de sécurité.</p>
+
+<div class="bar">
+  <span id="date" aria-live="polite"></span>
+  <button id="prev" aria-label="Jour précédent">←</button><button id="next" aria-label="Jour suivant">→</button>
+  <button id="play">Lecture</button>
+  <select id="jump" aria-label="Aller à une date marquante"></select>
+  <div class="seg" role="group" aria-label="Couche affichée"><button id="mN" aria-pressed="true">NarCast</button><button id="mF" aria-pressed="false">Indice FWI</button></div>
+</div>
+<div class="grid">
+  <div>
+    <div class="map" id="map"><div id="tip"></div></div>
+    <div class="legend" id="legend"></div>
+    <canvas id="strip" aria-hidden="true"></canvas>
+    <input type="range" id="slider" min="0" aria-label="Date de la prévision">
+    <div class="soft" style="font-size:13px">Pixels de feu par jour, mai à octobre, 2019 à 2025. Cliquez pour changer de date.</div>
+  </div>
+  <aside><div id="verdict"></div><div class="soft" id="detail" style="font-size:14px"></div><ol id="top"></ol></aside>
+</div>
+
+<h2>Est-ce que ça marche ?</h2>
+<p id="summary"></p>
+<div class="scroll"><table id="table"></table></div>
+<p class="soft" style="font-size:14px;margin-top:12px">Années de test 2022-2025. AP : précision moyenne, de 0 à 1. Une prévision au hasard obtiendrait <span id="base"></span>. « Départs nouveaux » : cellules sans aucun feu la veille. L'indice FWI brut est mauvais ici car il ignore la végétation : il culmine dans la steppe, où il y a peu à brûler.</p>
+<h2>Limites</h2>
+<p>La météo vient d'une réanalyse à environ 50 km : le relief fin et les coups de vent locaux échappent au modèle. Le satellite passe quelques fois par jour et peut manquer un feu bref ou masqué par les nuages. Les jours où il était en panne sont exclus de l'évaluation. Certains feux détectés sont des brûlages agricoles. Enfin, la plupart des départs sont d'origine humaine, donc en partie imprévisibles.</p>
+<p class="soft">Données : NASA FIRMS (VIIRS), NASA POWER (MERRA-2), ESA WorldCover, Copernicus DEM, geoBoundaries.</p>
+</main>
+<script src="data.js"></script>
+<script>
+const D=window.NARCAST,$=s=>document.getElementById(s),N=D.cells.length,T=D.dates.length;
+const bytes=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+const risk=bytes(D.risk),fwi=bytes(D.fwi),reason=bytes(D.reason);
+const prob=v=>10**(v/255*4-4);
+const LAYERS={
+ n:{at:k=>prob(risk[k]),cuts:[.005,.01,.02,.05,.1,.25],names:['< 0,5 %','0,5 à 1 %','1 à 2 %','2 à 5 %','5 à 10 %','10 à 25 %','> 25 %']},
+ f:{at:k=>fwi[k]/2,cuts:[11,21,38,50,70,90],names:['< 11','11 à 21','21 à 38','38 à 50','50 à 70','70 à 90','> 90']}};
+const pct=p=>p<.001?'< 0,1 %':(100*p).toLocaleString('fr-FR',{maximumFractionDigits:p<.1?1:0})+' %';
+let t=0,layer='n',timer=null;
+
+// Map: longitudes shrunk by cos(latitude) so that shapes look right.
+const K=Math.cos(35.8*Math.PI/180),NS='http://www.w3.org/2000/svg',px=l=>(l+2.6)*K,py=l=>37.35-l;
+const svg=document.createElementNS(NS,'svg');svg.setAttribute('viewBox',`0 0 ${(11.6*K).toFixed(3)} 2.95`);
+svg.setAttribute('role','img');svg.setAttribute('aria-label','Carte du risque de feu prévu');
+const el=(n,a,p=svg)=>{const e=document.createElementNS(NS,n);for(const k in a)e.setAttribute(k,a[k]);p.append(e);return e};
+const rects=D.cells.map(([r,c],i)=>el('rect',{class:'cell',x:px(-2.25+c*.25),y:py(34.5+(r+1)*.25),width:.25*K,height:.25,'data-i':i}));
+D.outlines.forEach(o=>el('path',{class:'outline',d:'M'+o.map(([x,y])=>px(x).toFixed(3)+' '+py(y).toFixed(3)).join('L')+'Z'}));
+const dots=el('g',{});$('map').prepend(svg);
+
+const total=D.fires.map(f=>f.reduce((s,x)=>s+x[1],0));
+const longDate=d=>new Date(d+'T12:00').toLocaleDateString('fr-FR',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
+const down=new Set(D.results.outage_days);
+const top5=Math.round(.05*N);
+function draw(){
+  const L=LAYERS[layer],o=t*N;
+  rects.forEach((e,i)=>{const v=L.at(o+i);let b=0;while(b<6&&v>=L.cuts[b])b++;e.style.fill=`var(--r${b})`});
+  dots.replaceChildren();
+  D.fires[t].filter(f=>f[1]>=3).forEach(([i,n])=>{const[r,c]=D.cells[i];el('circle',{class:'fire',cx:px(-2.125+c*.25),cy:py(34.625+r*.25),r:Math.min(.035+.012*Math.log2(n),.1)},dots)});
+  $('date').textContent=longDate(D.dates[t]);$('slider').value=t;
+  const order=[...Array(N).keys()].sort((a,b)=>L.at(o+b)-L.at(o+a)),rank=new Set(order.slice(0,top5));
+  const seen=new Map(D.fires[t]),big=D.fires[t].filter(f=>f[1]>=3),hit=big.filter(f=>rank.has(f[0])).length;
+  $('verdict').textContent=big.length?`${hit} feu${hit>1?'x':''} sur ${big.length} dans les ${top5} cellules prioritaires`:down.has(D.dates[t])?'Satellite en panne : aucune observation':'Aucun feu significatif ce jour-là';
+  $('detail').textContent=`Les ${top5} cellules prioritaires sont les 5 % les plus à risque selon ${layer=='n'?'NarCast':"l'indice FWI"}. Les cinq premières :`;
+  $('top').innerHTML=order.slice(0,5).map(i=>`<li><b><span>${D.cells[i][2]}</span><span>${layer=='n'?pct(L.at(o+i)):Math.round(L.at(o+i))}</span></b><span class="soft">${layer=='n'?D.groups[reason[o+i]]+' · ':''}${down.has(D.dates[t])?'non observé':(seen.get(i)||0)>=3?'feu observé':'pas de feu significatif'}</span></li>`).join('');
+  strip();
+}
+function strip(){
+  const c=$('strip'),w=c.clientWidth,h=56,r=devicePixelRatio||1,g=c.getContext('2d'),css=getComputedStyle(document.documentElement);
+  c.width=w*r;c.height=h*r;g.scale(r,r);g.fillStyle=css.getPropertyValue('--r4');const m=Math.log1p(Math.max(...total));
+  total.forEach((v,i)=>{const y=Math.log1p(v)/m*(h-16);g.fillRect(i/T*w,h-14-y,Math.max(w/T,.6),y)});
+  g.fillStyle=css.getPropertyValue('--soft');g.font='11px Segoe UI,sans-serif';
+  D.dates.forEach((d,i)=>{if(!i||d.slice(0,4)!=D.dates[i-1].slice(0,4))g.fillText(d.slice(0,4),i/T*w+2,h-2)});
+  g.fillStyle=css.getPropertyValue('--ink');g.fillRect(t/T*w-1,0,2,h-12);
+}
+const go=i=>{t=Math.max(0,Math.min(T-1,i));draw()};
+const stop=()=>{clearInterval(timer);timer=null;$('play').textContent='Lecture'};
+$('slider').max=T-1;$('slider').oninput=e=>go(+e.target.value);
+$('strip').onclick=e=>go(Math.floor(e.offsetX/$('strip').clientWidth*T));
+$('prev').onclick=()=>go(t-1);$('next').onclick=()=>go(t+1);
+$('play').onclick=()=>{if(timer)return stop();$('play').textContent='Pause';timer=setInterval(()=>t>=T-1?stop():go(t+1),350)};
+const setLayer=l=>{layer=l;$('mN').setAttribute('aria-pressed',l=='n');$('mF').setAttribute('aria-pressed',l=='f');legend();draw()};
+$('mN').onclick=()=>setLayer('n');$('mF').onclick=()=>setLayer('f');
+function legend(){$('legend').innerHTML=LAYERS[layer].names.map((n,b)=>`<span><i style="background:var(--r${b})"></i>${n}</span>`).join('')+'<span><i class="dot"></i>feu observé (3 pixels satellite ou plus)</span>'}
+const J=[['2021-08-10','Kabylie, 10 août 2021'],['2023-07-24','Béjaïa, 24 juillet 2023'],['2022-08-17','El Tarf, 17 août 2022'],['2020-08-29','29 août 2020']].filter(j=>D.dates.includes(j[0]));
+$('jump').innerHTML='<option value="">Dates marquantes</option>'+J.map(j=>`<option value="${j[0]}">${j[1]}</option>`).join('');
+$('jump').onchange=e=>{if(e.target.value)go(D.dates.indexOf(e.target.value));e.target.value=''};
+svg.onpointermove=e=>{const i=e.target.dataset?.i,b=$('tip');if(i===undefined){b.style.display='none';return}
+  const k=t*N+ +i,n=(new Map(D.fires[t])).get(+i)||0,box=$('map').getBoundingClientRect();
+  b.innerHTML=`<b>${D.cells[i][2]}</b><br>Risque annoncé : ${pct(prob(risk[k]))}<br>Facteur principal : ${D.groups[reason[k]].toLowerCase()}<br>Indice FWI : ${Math.round(fwi[k]/2)}<br>${down.has(D.dates[t])?'Satellite en panne':'Pixels de feu observés : '+n}`;
+  b.style.display='block';const x=e.clientX-box.left,y=e.clientY-box.top;
+  b.style.left=Math.max(0,Math.min(x+14,box.width-b.offsetWidth))+'px';b.style.top=(y+16)+'px'};
+svg.onpointerleave=()=>$('tip').style.display='none';
+addEventListener('resize',strip);matchMedia('(prefers-color-scheme:dark)').addEventListener('change',strip);
+
+const R=D.results,M=R.models,f3=v=>v.toLocaleString('fr-FR',{minimumFractionDigits:3,maximumFractionDigits:3}),p0=v=>Math.round(100*v)+' %';
+const rows=[['climatology','Climatologie (passé du lieu)'],['fwi','Indice FWI brut'],['fwi_local','FWI + historique local'],['logistic','Régression logistique'],['gbm','LightGBM'],['convgru','ConvGRU'],['narcast','NarCast (mélange calibré)']];
+$('table').innerHTML='<tr><th>Modèle</th><th>AP</th><th>Intervalle à 95 %</th><th>Feux couverts à 5 %</th><th>AP, départs nouveaux</th><th>Départs nouveaux couverts à 5 %</th></tr>'+rows.map(([k,n])=>`<tr class="${k=='narcast'?'us':''}"><td>${n}</td><td>${f3(M[k].ap)}</td><td>${f3(M[k].ap_ci[0])} à ${f3(M[k].ap_ci[1])}</td><td>${p0(M[k].capture5)}</td><td>${f3(M[k].ap_new)}</td><td>${p0(M[k].capture5_new)}</td></tr>`).join('');
+$('base').textContent=f3(R.base_rate);
+$('summary').textContent=`En surveillant chaque jour 5 % du territoire, NarCast couvre ${p0(M.narcast.capture5)} des feux significatifs du lendemain, contre ${p0(M.logistic.capture5)} pour une régression logistique simple, ${p0(M.climatology.capture5)} en se fiant au seul passé du lieu et 5 % au hasard. Le gain est net quand des feux sont déjà actifs ; pour les départs nouveaux, il porte sur la précision des alertes (AP), pas sur la part de feux couverts.`;
+legend();go(Math.max(0,D.dates.indexOf('2023-07-24')));
+</script>
+</body>
+</html>
