@@ -21,7 +21,7 @@ button,select{font:inherit;font-size:14px;color:var(--ink);background:var(--surf
 button:hover,select:hover{border-color:var(--soft)}
 button[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--bg)}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-.seg{display:flex}.seg button{border-radius:0}.seg button:first-child{border-radius:8px 0 0 8px}.seg button:last-child{border-radius:0 8px 8px 0;border-left:0}
+.seg{display:flex}.seg button{border-radius:0}.seg button:first-child{border-radius:8px 0 0 8px}.seg button:last-child{border-radius:0 8px 8px 0}.seg button+button{border-left:0}[hidden]{display:none!important}
 .grid{display:grid;grid-template-columns:minmax(0,1fr) 310px;gap:26px;align-items:start}
 .map{position:relative}.map svg{display:block;width:100%;height:auto}
 #date{font-size:24px;font-weight:600;letter-spacing:-.01em}
@@ -46,10 +46,11 @@ th{font-weight:600;color:var(--soft);font-size:13px}tr.us td{font-weight:650}
 <body>
 <main>
 <h1>Où le feu risque-t-il de prendre demain ?</h1>
-<p>NarCast estime chaque soir le risque de feu du lendemain sur 328 cellules de 25 km dans le nord de l'Algérie. Parcourez les saisons passées : la couleur montre ce que le modèle annonçait la veille, les points montrent ce que le satellite a vu.</p>
+<p>NarCast estime la probabilité de feu pour aujourd'hui et demain sur 328 cellules de 25 km dans le nord de l'Algérie. Les saisons passées permettent de vérifier : la couleur montre ce que le modèle annonçait la veille, les points ce que le satellite a vu.</p>
 <p class="soft">Chaque année est prévue par un modèle entraîné uniquement sur les années précédentes. Projet d'étude : à ne pas utiliser pour une décision de sécurité.</p>
 
-<div class="bar">
+<div class="seg" id="modes" role="group" aria-label="Période" style="margin-top:26px"><button data-m="0">Aujourd'hui</button><button data-m="1">Demain</button><button data-m="past">Saisons passées</button></div>
+<div class="bar" style="margin-top:16px">
   <span id="date" aria-live="polite"></span>
   <button id="prev" aria-label="Jour précédent">←</button><button id="next" aria-label="Jour suivant">→</button>
   <button id="play">Lecture</button>
@@ -60,9 +61,10 @@ th{font-weight:600;color:var(--soft);font-size:13px}tr.us td{font-weight:650}
   <div>
     <div class="map" id="map"><div id="tip"></div></div>
     <div class="legend" id="legend"></div>
-    <canvas id="strip" aria-hidden="true"></canvas>
+    <div id="timeline"><canvas id="strip" aria-hidden="true"></canvas>
     <input type="range" id="slider" min="0" aria-label="Date de la prévision">
-    <div class="soft" style="font-size:13px">Pixels de feu par jour, mai à octobre, 2019 à 2025. Cliquez pour changer de date.</div>
+    <div class="soft" style="font-size:13px">Pixels de feu par jour, mai à octobre, 2019 à 2025. Cliquez pour changer de date.</div></div>
+    <p class="soft" id="fresh" style="font-size:14px;margin-top:12px"></p>
   </div>
   <aside><div id="verdict"></div><div class="soft" id="detail" style="font-size:14px"></div><ol id="top"></ol></aside>
 </div>
@@ -76,16 +78,24 @@ th{font-weight:600;color:var(--soft);font-size:13px}tr.us td{font-weight:650}
 <p class="soft">Données : NASA FIRMS (VIIRS), NASA POWER (MERRA-2), ESA WorldCover, Copernicus DEM, geoBoundaries.</p>
 </main>
 <script src="data.js"></script>
+<script src="live.js" onerror="0"></script>
 <script>
 const D=window.NARCAST,$=s=>document.getElementById(s),N=D.cells.length,T=D.dates.length;
 const bytes=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
 const risk=bytes(D.risk),fwi=bytes(D.fwi),reason=bytes(D.reason);
 const prob=v=>10**(v/255*4-4);
 const LAYERS={
- n:{at:k=>prob(risk[k]),cuts:[.005,.01,.02,.05,.1,.25],names:['< 0,5 %','0,5 à 1 %','1 à 2 %','2 à 5 %','5 à 10 %','10 à 25 %','> 25 %']},
- f:{at:k=>fwi[k]/2,cuts:[11,21,38,50,70,90],names:['< 11','11 à 21','21 à 38','38 à 50','50 à 70','70 à 90','> 90']}};
-const pct=p=>p<.001?'< 0,1 %':(100*p).toLocaleString('fr-FR',{maximumFractionDigits:p<.1?1:0})+' %';
-let t=0,layer='n',timer=null;
+ n:{cuts:[.005,.01,.02,.05,.1,.25],names:['< 0,5 %','0,5 à 1 %','1 à 2 %','2 à 5 %','5 à 10 %','10 à 25 %','> 25 %']},
+ f:{cuts:[11,21,38,50,70,90],names:['< 11','11 à 21','21 à 38','38 à 50','50 à 70','70 à 90','> 90']}};
+const pct=p=>p<.0002?'< 0,02 %':p<.01?(100*p).toLocaleString('fr-FR',{maximumFractionDigits:2})+' %':(100*p).toLocaleString('fr-FR',{maximumFractionDigits:p<.1?1:0})+' %';
+// Out of season every risk is far below 1 %: the live map uses finer steps, shown in its legend.
+const LOW={cuts:[.0005,.001,.002,.005,.01,.05],names:['< 0,05 %','0,05 à 0,1 %','0,1 à 0,2 %','0,2 à 0,5 %','0,5 à 1 %','1 à 5 %','> 5 %']};
+const V=window.LIVE&&{...LIVE,risk:bytes(LIVE.risk),fwi:bytes(LIVE.fwi),reason:bytes(LIVE.reason)};
+let t=0,layer='n',timer=null,live=null;
+// What is on screen: one live day, or one day of the past seasons.
+const view=()=>live===null?{risk,fwi,reason,o:t*N,date:D.dates[t],dots:D.fires[t].filter(f=>f[1]>=3)}:{risk:V.risk,fwi:V.fwi,reason:V.reason,o:live*N,date:V.dates[live],dots:V.recent};
+const value=(s,k)=>layer=='n'?prob(s.risk[k]):s.fwi[k]/2;
+const scale=()=>layer=='n'&&live!==null&&Math.max(...V.risk)<255*.5?LOW:LAYERS[layer];
 
 // Map: longitudes shrunk by cos(latitude) so that shapes look right.
 const K=Math.cos(35.8*Math.PI/180),NS='http://www.w3.org/2000/svg',px=l=>(l+2.6)*K,py=l=>37.35-l;
@@ -101,16 +111,23 @@ const longDate=d=>new Date(d+'T12:00').toLocaleDateString('fr-FR',{weekday:'long
 const down=new Set(D.results.outage_days);
 const top5=Math.round(.05*N);
 function draw(){
-  const L=LAYERS[layer],o=t*N;
-  rects.forEach((e,i)=>{const v=L.at(o+i);let b=0;while(b<6&&v>=L.cuts[b])b++;e.style.fill=`var(--r${b})`});
+  const s=view(),L=scale(),o=s.o;
+  rects.forEach((e,i)=>{const v=value(s,o+i);let b=0;while(b<6&&v>=L.cuts[b])b++;e.style.fill=`var(--r${b})`});
   dots.replaceChildren();
-  D.fires[t].filter(f=>f[1]>=3).forEach(([i,n])=>{const[r,c]=D.cells[i];el('circle',{class:'fire',cx:px(-2.125+c*.25),cy:py(34.625+r*.25),r:Math.min(.035+.012*Math.log2(n),.1)},dots)});
-  $('date').textContent=longDate(D.dates[t]);$('slider').value=t;
-  const order=[...Array(N).keys()].sort((a,b)=>L.at(o+b)-L.at(o+a)),rank=new Set(order.slice(0,top5));
+  s.dots.forEach(([i,n])=>{const[r,c]=D.cells[i];el('circle',{class:'fire',cx:px(-2.125+c*.25),cy:py(34.625+r*.25),r:Math.min(.035+.012*Math.log2(n),.1)},dots)});
+  $('date').textContent=longDate(s.date);$('slider').value=t;
+  const order=[...Array(N).keys()].sort((a,b)=>value(s,o+b)-value(s,o+a)),rank=new Set(order.slice(0,top5));
+  if(live!==null){
+    const m=order[0];
+    $('verdict').textContent=layer=='n'?`Risque le plus élevé : ${pct(value(s,o+m))} (${D.cells[m][2]})`:`Indice le plus élevé : ${Math.round(value(s,o+m))} (${D.cells[m][2]})`;
+    $('detail').textContent='Les cinq cellules les plus à risque :';
+    $('top').innerHTML=order.slice(0,5).map(i=>`<li><b><span>${D.cells[i][2]}</span><span>${layer=='n'?pct(value(s,o+i)):Math.round(value(s,o+i))}</span></b>${layer=='n'?`<span class="soft">${D.groups[s.reason[o+i]]}</span>`:''}</li>`).join('');
+    return;
+  }
   const seen=new Map(D.fires[t]),big=D.fires[t].filter(f=>f[1]>=3),hit=big.filter(f=>rank.has(f[0])).length;
   $('verdict').textContent=big.length?`${hit} feu${hit>1?'x':''} sur ${big.length} dans les ${top5} cellules prioritaires`:down.has(D.dates[t])?'Satellite en panne : aucune observation':'Aucun feu significatif ce jour-là';
   $('detail').textContent=`Les ${top5} cellules prioritaires sont les 5 % les plus à risque selon ${layer=='n'?'NarCast':"l'indice FWI"}. Les cinq premières :`;
-  $('top').innerHTML=order.slice(0,5).map(i=>`<li><b><span>${D.cells[i][2]}</span><span>${layer=='n'?pct(L.at(o+i)):Math.round(L.at(o+i))}</span></b><span class="soft">${layer=='n'?D.groups[reason[o+i]]+' · ':''}${down.has(D.dates[t])?'non observé':(seen.get(i)||0)>=3?'feu observé':'pas de feu significatif'}</span></li>`).join('');
+  $('top').innerHTML=order.slice(0,5).map(i=>`<li><b><span>${D.cells[i][2]}</span><span>${layer=='n'?pct(value(s,o+i)):Math.round(value(s,o+i))}</span></b><span class="soft">${layer=='n'?D.groups[reason[o+i]]+' · ':''}${down.has(D.dates[t])?'non observé':(seen.get(i)||0)>=3?'feu observé':'pas de feu significatif'}</span></li>`).join('');
   strip();
 }
 function strip(){
@@ -127,15 +144,18 @@ $('slider').max=T-1;$('slider').oninput=e=>go(+e.target.value);
 $('strip').onclick=e=>go(Math.floor(e.offsetX/$('strip').clientWidth*T));
 $('prev').onclick=()=>go(t-1);$('next').onclick=()=>go(t+1);
 $('play').onclick=()=>{if(timer)return stop();$('play').textContent='Pause';timer=setInterval(()=>t>=T-1?stop():go(t+1),350)};
+const setMode=m=>{stop();live=m==='past'?null:+m;document.querySelectorAll('#modes button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.m===String(m)));
+  ['prev','next','play','jump','timeline'].forEach(i=>$(i).hidden=live!==null);$('fresh').hidden=live===null;legend();draw()};
+document.querySelectorAll('#modes button').forEach(b=>b.onclick=()=>setMode(b.dataset.m));
 const setLayer=l=>{layer=l;$('mN').setAttribute('aria-pressed',l=='n');$('mF').setAttribute('aria-pressed',l=='f');legend();draw()};
 $('mN').onclick=()=>setLayer('n');$('mF').onclick=()=>setLayer('f');
-function legend(){$('legend').innerHTML=LAYERS[layer].names.map((n,b)=>`<span><i style="background:var(--r${b})"></i>${n}</span>`).join('')+'<span><i class="dot"></i>feu observé (3 pixels satellite ou plus)</span>'}
+function legend(){$('legend').innerHTML=scale().names.map((n,b)=>`<span><i style="background:var(--r${b})"></i>${n}</span>`).join('')+'<span><i class="dot"></i>'+(live===null?'feu observé (3 pixels satellite ou plus)':'pixels de feu vus ces 7 derniers jours')+'</span>'}
 const J=[['2021-08-10','Kabylie, 10 août 2021'],['2023-07-24','Béjaïa, 24 juillet 2023'],['2022-08-17','El Tarf, 17 août 2022'],['2020-08-29','29 août 2020']].filter(j=>D.dates.includes(j[0]));
 $('jump').innerHTML='<option value="">Dates marquantes</option>'+J.map(j=>`<option value="${j[0]}">${j[1]}</option>`).join('');
 $('jump').onchange=e=>{if(e.target.value)go(D.dates.indexOf(e.target.value));e.target.value=''};
 svg.onpointermove=e=>{const i=e.target.dataset?.i,b=$('tip');if(i===undefined){b.style.display='none';return}
-  const k=t*N+ +i,n=(new Map(D.fires[t])).get(+i)||0,box=$('map').getBoundingClientRect();
-  b.innerHTML=`<b>${D.cells[i][2]}</b><br>Risque annoncé : ${pct(prob(risk[k]))}<br>Facteur principal : ${D.groups[reason[k]].toLowerCase()}<br>Indice FWI : ${Math.round(fwi[k]/2)}<br>${down.has(D.dates[t])?'Satellite en panne':'Pixels de feu observés : '+n}`;
+  const s=view(),k=s.o+ +i,n=(new Map(live===null?D.fires[t]:V.recent)).get(+i)||0,box=$('map').getBoundingClientRect();
+  b.innerHTML=`<b>${D.cells[i][2]}</b><br>Risque annoncé : ${pct(prob(s.risk[k]))}<br>Facteur principal : ${D.groups[s.reason[k]].toLowerCase()}<br>Indice FWI : ${Math.round(s.fwi[k]/2)}<br>${live!==null?'Pixels de feu, 7 derniers jours : '+n:down.has(D.dates[t])?'Satellite en panne':'Pixels de feu observés : '+n}`;
   b.style.display='block';const x=e.clientX-box.left,y=e.clientY-box.top;
   b.style.left=Math.max(0,Math.min(x+14,box.width-b.offsetWidth))+'px';b.style.top=(y+16)+'px'};
 svg.onpointerleave=()=>$('tip').style.display='none';
@@ -146,7 +166,14 @@ const rows=[['climatology','Climatologie (passé du lieu)'],['fwi','Indice FWI b
 $('table').innerHTML='<tr><th>Modèle</th><th>AP</th><th>Intervalle à 95 %</th><th>Feux couverts à 5 %</th><th>AP, départs nouveaux</th><th>Départs nouveaux couverts à 5 %</th></tr>'+rows.map(([k,n])=>`<tr class="${k=='narcast'?'us':''}"><td>${n}</td><td>${f3(M[k].ap)}</td><td>${f3(M[k].ap_ci[0])} à ${f3(M[k].ap_ci[1])}</td><td>${p0(M[k].capture5)}</td><td>${f3(M[k].ap_new)}</td><td>${p0(M[k].capture5_new)}</td></tr>`).join('');
 $('base').textContent=f3(R.base_rate);
 $('summary').textContent=`En surveillant chaque jour 5 % du territoire, NarCast couvre ${p0(M.narcast.capture5)} des feux significatifs du lendemain, contre ${p0(M.logistic.capture5)} pour une régression logistique simple, ${p0(M.climatology.capture5)} en se fiant au seul passé du lieu et 5 % au hasard. Le gain est net quand des feux sont déjà actifs ; pour les départs nouveaux, il porte sur la précision des alertes (AP), pas sur la part de feux couverts.`;
-legend();go(Math.max(0,D.dates.indexOf('2023-07-24')));
+t=Math.max(0,D.dates.indexOf('2023-07-24'));
+if(V){
+  const today=new Date().toLocaleDateString('sv-SE',{timeZone:'Africa/Algiers'}),day=d=>new Date(d+'T12:00').toLocaleDateString('fr-FR',{day:'numeric',month:'long'});
+  const w=V.scores.nov_apr,su=V.scores.may_oct,old=V.dates[0]!==today;
+  if(old)V.dates.forEach((d,i)=>document.querySelector(`#modes [data-m="${i}"]`).textContent=d===today?"Aujourd'hui":day(d));
+  $('fresh').textContent=`${old?"Attention : cette prévision n'a pas été mise à jour aujourd'hui. ":''}Calculée le ${day(V.updated.slice(0,10))} à ${V.updated.slice(11).replace(':',' h ')} (heure d'Alger). Dernières données satellite : ${day(V.last_pass_utc.slice(0,10))}. Modèle : LightGBM entraîné sur toute l'année. Testé sur 2022-2025, il couvre ${p0(w.capture5)} des feux de novembre à avril et ${p0(su.capture5)} de mai à octobre en surveillant 5 % du territoire.`;
+  setMode('0');
+}else{$('modes').hidden=true;setMode('past')}
 </script>
 </body>
 </html>

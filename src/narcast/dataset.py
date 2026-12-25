@@ -96,8 +96,8 @@ def static_maps():
     return out
 
 
-def load_weather(dates):
-    """MERRA-2 nodes, bilinearly interpolated to cell centres using land nodes only."""
+def load_nodes(dates):
+    """Raw MERRA-2 values at their own nodes: (day, variable, node lat, node lon)."""
     raw = np.full((len(dates), len(POWER_VARS), len(NODE_LATS), len(NODE_LONS)), np.nan, np.float32)
     keys = [d.strftime("%Y%m%d") for d in dates]
     for i, la in enumerate(NODE_LATS):
@@ -106,14 +106,28 @@ def load_weather(dates):
             for v, name in enumerate(POWER_VARS):
                 raw[:, v, i, j] = [p[name].get(k, -999.0) for k in keys]
     raw[raw <= -900] = np.nan
-    # Soil wetness is constant over the sea, which is how sea nodes are recognised.
-    land = np.nanstd(raw[:, POWER_VARS.index("GWETROOT")], axis=0) > 1e-3
-    frame = raw.reshape(len(dates), -1)
+    return raw
+
+
+def load_weather(dates):
+    """MERRA-2 nodes, bilinearly interpolated to cell centres using land nodes only."""
+    return to_cells(load_nodes(dates))
+
+
+def land_nodes(raw):
+    """Soil wetness is constant or absent over the sea, which is how sea nodes are recognised."""
+    return np.nanstd(raw[:, POWER_VARS.index("GWETROOT")], axis=0) > 1e-3
+
+
+def to_cells(raw, land=None):
+    """(day, variable, node lat, node lon) -> {variable: (day, lat, lon)}."""
+    land = land_nodes(raw) if land is None else land
+    frame = raw.reshape(len(raw), -1)
     bad = np.isnan(frame).any(0)
     if bad.any():
         frame[:, bad] = pd.DataFrame(frame[:, bad]).ffill(limit=5).to_numpy()
 
-    out = np.empty((len(dates), len(POWER_VARS), H, W), np.float32)
+    out = np.empty((len(raw), len(POWER_VARS), H, W), np.float32)
     for r, la in enumerate(LATS):
         for c, lo in enumerate(LONS):
             w = np.outer(np.clip(1 - abs(NODE_LATS - la) / 0.5, 0, 1),
@@ -190,13 +204,21 @@ def box(x, size):
     return uniform_filter(x, size=(1, size, size), mode="constant") * size**2
 
 
-def build():
-    dates = pd.date_range(f"{YEARS[0]}-01-01", f"{YEARS[-1]}-12-31")
-    mask, maps = land_mask(), static_maps()
-    wx, count = load_weather(dates), load_fires(dates)
+def features(dates, wx, count, mask, maps, start=(85.0, 6.0, 15.0), prior=None):
+    """All model inputs, as {name: (day, lat, lon)}, known at the end of each day.
+
+    `prior` gives the monthly means of earlier years when they are not in `dates` (live use).
+    """
+    prior = prior or {}
+
+    def month_mean(key, x, **kw):
+        if key in prior:
+            return prior[key][dates.month.to_numpy() - 1]
+        return prior_month_mean(x, dates, **kw)
+
     temp, rain = wx["T2M_MAX"], wx["PRECTOTCORR"]
     rh = relative_humidity(temp, wx["T2MDEW"])
-    danger = fwi.run(temp, rh, wx["WS10M"] * 3.6, rain, dates.month.to_numpy())
+    danger = fwi.run(temp, rh, wx["WS10M"] * 3.6, rain, dates.month.to_numpy(), start)
     fire = (count >= MIN_PIXELS).astype(np.float32)
 
     f = {"temp": temp, "rh": rh, "wind": wx["WS10M"], "gust": wx["WS10M_MAX"], "rain": rain,
@@ -207,8 +229,8 @@ def build():
           "rain_30d": trailing(rain, 30), "rain_180d": trailing(rain, 180),
           "fwi_7d": trailing(danger["fwi"], 7, "mean")}
     f["temp_trend"] = temp - f["temp_3d"]
-    f["fwi_anom"] = danger["fwi"] - prior_month_mean(danger["fwi"], dates)
-    f["soil_anom"] = wx["GWETROOT"] - prior_month_mean(wx["GWETROOT"], dates)
+    f["fwi_anom"] = danger["fwi"] - month_mean("fwi", danger["fwi"])
+    f["soil_anom"] = wx["GWETROOT"] - month_mean("soil", wx["GWETROOT"])
 
     for d in (1, 3, 7, 30):
         f[f"fire_{d}d"] = np.log1p(trailing(count, d))
@@ -218,13 +240,25 @@ def build():
     for d in (1, 7):
         region = trailing(count * mask, d).sum((1, 2))
         f[f"region_{d}d"] = np.broadcast_to(np.log1p(region)[:, None, None], count.shape)
-    f["prior_cell"] = prior_month_mean(fire, dates, smooth=30, default=0.014)
+    f["prior_cell"] = month_mean("fire", fire, smooth=30, default=0.014)
     f["prior_near"] = box(f["prior_cell"] * mask, 3) / np.maximum(box(mask[None].astype(np.float32), 3), 1e-6)
 
     static = {**maps, "lat": np.repeat(LATS[:, None], W, 1), "lon": np.repeat(LONS[None], H, 0)}
     f |= {k: np.broadcast_to(v[None], count.shape) for k, v in static.items()}
     doy = (dates + pd.Timedelta(days=1)).day_of_year.to_numpy()
     f["doy"] = np.broadcast_to(doy[:, None, None], count.shape)
+    return f
+
+
+def load_all():
+    """Every day of every year: dates, features, fire pixels, land mask."""
+    dates = pd.date_range(f"{YEARS[0]}-01-01", f"{YEARS[-1]}-12-31")
+    mask, count = land_mask(), load_fires(dates)
+    return dates, features(dates, load_weather(dates), count, mask, static_maps()), count, mask
+
+
+def build():
+    dates, f, count, mask = load_all()
 
     target_day = dates + pd.Timedelta(days=1)
     keep = np.flatnonzero((target_day.month >= SEASON[0]) & (target_day.month <= SEASON[1])

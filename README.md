@@ -2,7 +2,7 @@
 
 [![tests](https://github.com/anirbhll-maker/narcast/actions/workflows/tests.yml/badge.svg)](https://github.com/anirbhll-maker/narcast/actions/workflows/tests.yml)
 
-**[Voir la démo interactive](https://anirbhll-maker.github.io/narcast/)** : les prévisions jour par jour, de 2019 à 2025, face aux feux vus par satellite.
+**[Voir la démo interactive](https://anirbhll-maker.github.io/narcast/)** : le risque prévu pour aujourd'hui et demain, et les prévisions passées, de 2019 à 2025, face aux feux vus par satellite.
 
 ![Carte du risque prévu](docs/apercu.png)
 
@@ -83,6 +83,15 @@ flowchart LR
 - les réglages, le mélange et la calibration sont choisis sur 2019-2021 ;
 - des [tests](tests/test_pipeline.py) vérifient ces deux premières règles, l'ordre temporel des entraînements et le calcul des intervalles.
 
+## Prévision du jour
+
+`python -m narcast.live` télécharge les feux et la météo récents, puis calcule le risque d'aujourd'hui et de demain (`docs/live.js`).
+
+- **Modèle.** Un LightGBM entraîné sur toute l'année, car l'étude principale ne couvre que mai à octobre. Test 2022-2025 : 68 % des feux couverts à 5 % de novembre à avril (144 feux, AP 0,185), 51 % de mai à octobre (606 feux, AP 0,151).
+- **Feux.** Satellite NOAA-20, qui porte le même capteur que Suomi-NPP, dont le flux en direct est vide.
+- **Météo.** NASA POWER a quelques jours de retard. Les derniers jours viennent d'Open-Meteo, corrigé de son écart moyen avec POWER.
+- **À savoir.** Les scores ci-dessus sont mesurés sur des données d'archive. La qualité avec les sources en direct n'a pas encore été mesurée.
+
 ## Reproduire
 
 Python 3.12, environ 8 Go de mémoire. L'entraînement complet a pris 41 minutes sur un portable (i5-12450H, sans carte graphique).
@@ -98,6 +107,8 @@ python -m narcast.train        # prévisions année par année
 python -m narcast.evaluate     # reports/results.json
 python -m narcast.figures      # graphiques
 python -m narcast.export_web   # données de la démo
+python -m narcast.live prepare # modèle annuel pour la prévision du jour
+python -m narcast.live         # prévision d'aujourd'hui et de demain
 pytest
 ```
 
@@ -115,6 +126,6 @@ pytest
 
 ## Données
 
-[NASA FIRMS](https://firms.modaps.eosdis.nasa.gov/) (VIIRS S-NPP), [NASA POWER](https://power.larc.nasa.gov/) (MERRA-2), [ESA WorldCover 2021](https://esa-worldcover.org/), [Copernicus DEM](https://dataspace.copernicus.eu/), [geoBoundaries](https://www.geoboundaries.org/).
+[NASA FIRMS](https://firms.modaps.eosdis.nasa.gov/) (VIIRS S-NPP), [NASA POWER](https://power.larc.nasa.gov/) (MERRA-2), [ESA WorldCover 2021](https://esa-worldcover.org/), [Copernicus DEM](https://dataspace.copernicus.eu/), [Open-Meteo](https://open-meteo.com/), [geoBoundaries](https://www.geoboundaries.org/).
 
 Projet réalisé par Anir avec l'aide de Claude Code. Code sous licence MIT.

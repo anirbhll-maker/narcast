@@ -73,10 +73,13 @@ def fwi(isi_, bui_):
     return np.where(b > 1, np.exp(2.72 * (0.434 * np.log(np.maximum(b, 1.0000001))) ** 0.647), b)
 
 
-def run(temp, rh, wind, rain, months):
-    """Run the system over time. Inputs are (days, ...) arrays, wind in km/h."""
+def run(temp, rh, wind, rain, months, start=(85.0, 6.0, 15.0)):
+    """Run the system over time. Inputs are (days, ...) arrays, wind in km/h.
+
+    `start` holds the FFMC, DMC and DC of the day before the first one.
+    """
     shape = temp.shape[1:]
-    f, p, d = np.full(shape, 85.0), np.full(shape, 6.0), np.full(shape, 15.0)
+    f, p, d = (np.broadcast_to(np.asarray(v, float), shape) for v in start)
     keys = ("ffmc", "dmc", "dc", "isi", "bui", "fwi")
     out = {k: np.empty(temp.shape, np.float32) for k in keys}
     rh = np.clip(rh, 1.0, 100.0)
